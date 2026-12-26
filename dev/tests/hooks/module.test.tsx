@@ -222,6 +222,7 @@ const engine = (
   let invalidations = 0
   let registeredWhenDrawn = 0
   let settingsReads = 0
+  const mergedSettings = { reads: 0, fails: false, failsNext: false }
   const files: Record<string, string | undefined> = { 'settings.json': settingsFile, 'empstack/hub.json': hubFile }
   const writes: string[] = []
   let log = ''
@@ -288,6 +289,11 @@ const engine = (
     if (source !== undefined) {
       const one = source === 'user' ? userSettings() : (above[source] ?? {})
       return { value: 'key' in e && e.key ? one[e.key] : one }
+    }
+    mergedSettings.reads++
+    if (mergedSettings.fails || mergedSettings.failsNext) {
+      mergedSettings.failsNext = false
+      throw new Error('EIO: settings')
     }
     const all = Object.values(above).reduce((low, high) => merged(low, high), merged(userSettings(), settings))
     const deny = localDeny()
@@ -537,6 +543,7 @@ const engine = (
     files,
     writes,
     settingsReads: () => settingsReads,
+    mergedSettings,
     boardReads: () => boardReads,
     invalidations: () => invalidations, registeredWhenDrawn: () => registeredWhenDrawn,
     disk,
@@ -4064,6 +4071,38 @@ test('a switchboard with many switch lines lists every one in the model block', 
   const at = rows.indexOf('model · effort')
   expect(rows.slice(at + 1).filter(row => /^(no switch|bug-fix|upstream port):/.test(row)).map(row => row.split(' ')[0])).toEqual(['no', 'bug-fix:', 'upstream'])
   expect(rows.filter(row => names.some(name => row.startsWith(`${name}:`)))).toHaveLength(names.length)
+  await ui.unmount()
+})
+
+test('the switches share one fresh settings env read at start and on each prompt', async ($, on) => {
+  const { files, mergedSettings } = engine(on, { language: '{"language":"English"}', switches: EDIT_BOARD, settingsFile: '{}' })
+  await $.session.start(START)
+  const started = mergedSettings.reads
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const rows = async () => (await switchRows(ui, 'Switches')).filter(row => /^(idle compaction|subagents|prompt suggestions):/.test(row))
+  const defaults = await rows()
+  files['settings.json'] = JSON.stringify({ env: { CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: '1h', CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: '300000', CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false' } })
+  await $.prompt.submit(typed('go'))
+  const submitted = mergedSettings.reads
+  expect(await rows()).toEqual(['idle compaction: [on] · off [300k]', 'subagents: 5m · [1h]', 'prompt suggestions: on · [off]'])
+  mergedSettings.fails = true
+  await $.prompt.submit(typed('again'))
+  expect(await rows()).toEqual(defaults)
+  await ui.unmount()
+  // The engine asks the hook for layers, not a key: six other settings each time, plus two window settings at start.
+  expect([started, submitted - started, mergedSettings.reads - submitted]).toEqual([9, 7, 9])
+})
+
+test('one failed settings env read still gets compaction and prompt suggestions their env values', async ($, on) => {
+  const { files, mergedSettings } = engine(on, { language: '{"language":"English"}', switches: EDIT_BOARD, settingsFile: '{}' })
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  files['settings.json'] = JSON.stringify({ env: { CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: '1h', CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: '300000', CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false' } })
+  // The env read is the first one a prompt asks for.
+  mergedSettings.failsNext = true
+  await $.prompt.submit(typed('go'))
+  const rows = (await switchRows(ui, 'Switches')).filter(row => /^(idle compaction|subagents|prompt suggestions):/.test(row))
+  expect(rows).toEqual(['idle compaction: [on] · off [300k]', 'subagents: [5m] · 1h', 'prompt suggestions: on · [off]'])
   await ui.unmount()
 })
 

@@ -18,14 +18,18 @@ export async function readKeptDays($: EngineInterface): Promise<boolean> {
   keptDays = typeof value === 'number' ? value : 30
   return keptDays !== before
 }
+// Rejects when the read fails, so each switch sharing it picks its own fallback.
+export async function readSettingsEnv($: EngineInterface): Promise<Record<string, unknown> | undefined> {
+  return $.settings.read({ key: 'env' }) as Promise<Record<string, unknown> | undefined>
+}
 // Claude Code's guess at the next prompt, one more request after each reply; unset, on. An env var outranks the setting, as for the cache time.
 const SUGGESTION_ENV = 'CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION'
 export let suggestions: Suggestions = { isOn: true }
-export async function readSuggestions($: EngineInterface): Promise<boolean> {
+export async function readSuggestions($: EngineInterface, settingsEnv?: ReturnType<typeof readSettingsEnv>): Promise<boolean> {
   const [setting, shell, block] = await Promise.all([
     $.settings.read({ key: 'promptSuggestionEnabled' }).catch(() => undefined),
     $.env.get('CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION'),
-    $.settings.read({ key: 'env' }).catch(() => undefined) as Promise<Record<string, unknown> | undefined>,
+    (settingsEnv?.catch(() => readSettingsEnv($)) ?? readSettingsEnv($)).catch(() => undefined),
   ])
   const inFile = block?.[SUGGESTION_ENV]
   const env = String(inFile ?? shell ?? '').trim().toLowerCase()
@@ -50,7 +54,7 @@ export async function setArchives($: EngineInterface, isOn: boolean) {
   await readArchives($)
   return archives === isOn ? undefined : ((out as { deny?: string }).deny ?? answerOf(out)).slice(0, 200)
 }
-export async function readCacheTtl($: EngineInterface): Promise<boolean> {
+export async function readCacheTtl($: EngineInterface, settingsEnv?: ReturnType<typeof readSettingsEnv>): Promise<boolean> {
   const [force, one, main, sub, mainSet, subSet, block] = await Promise.all([
     $.env.get('FORCE_PROMPT_CACHING_5M'),
     $.env.get('ENABLE_PROMPT_CACHING_1H'),
@@ -58,7 +62,7 @@ export async function readCacheTtl($: EngineInterface): Promise<boolean> {
     $.env.get('CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL'),
     $.settings.read({ key: 'promptCacheTtl' }).catch(() => undefined),
     $.settings.read({ key: 'subagentPromptCacheTtl' }).catch(() => undefined),
-    $.settings.read({ key: 'env' }).catch(() => undefined) as Promise<Record<string, unknown> | undefined>,
+    (settingsEnv ?? readSettingsEnv($)).catch(() => undefined),
   ])
   const valid = (value: unknown) => (value === '5m' || value === '1h' ? value : undefined)
   // An env var that settings.json's env block holds is edited there; one from the shell cannot be.
@@ -77,11 +81,11 @@ export async function readCacheTtl($: EngineInterface): Promise<boolean> {
 
 // Claude Code's auto-compact and idle compaction settings, and the env switches over them; an env var settings.json's env block holds is read there, as for the cache time.
 export let compaction: Compaction = compactionOf(undefined, undefined, {})
-export async function readCompaction($: EngineInterface): Promise<boolean> {
+export async function readCompaction($: EngineInterface, settingsEnv?: ReturnType<typeof readSettingsEnv>): Promise<boolean> {
   const [auto, idle, block, disable, disableAuto, minTokens] = await Promise.all([
     $.settings.read({ key: 'autoCompactEnabled' }).catch(() => undefined),
     $.settings.read({ key: 'idleCompaction' }).catch(() => undefined),
-    $.settings.read({ key: 'env' }).catch(() => undefined) as Promise<Record<string, unknown> | undefined>,
+    (settingsEnv?.catch(() => readSettingsEnv($)) ?? readSettingsEnv($)).catch(() => undefined),
     $.env.get('DISABLE_COMPACT'),
     $.env.get('DISABLE_AUTO_COMPACT'),
     $.env.get('CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS'),

@@ -27,7 +27,7 @@ import { forgetRules, overlaid } from './prompt-overlay'
 import { START as START_SESSION, firstPrompt, lateNotes, raisedStart, startOnAnyTurn } from './raise'
 import { children, endRecord, forgetRunning, heard, link, readAgents, recordChild, register as running, replayed, turning } from './running'
 import { loadCatalog, ready, readyAfter, seen } from './seen'
-import { readArchives, readCacheTtl, readCompaction, readKeptDays, readSuggestions } from './settings'
+import { readArchives, readCacheTtl, readCompaction, readKeptDays, readSettingsEnv, readSuggestions } from './settings'
 import { PANE, forgetReadings, glanced, open, openAtStart, readVersion, reopen, register as sidebar, remeasured, show } from './sidebar'
 import { commandRun, skillCalled, skillRead, skillTyped } from './skill-check'
 import { pruneSkills, recordSkill, recordsOf } from './skill-records'
@@ -93,9 +93,10 @@ async function start($: EngineInterface, isInteractive: boolean) {
       return fallback
     }
   const catalogLoaded = loadCatalog($).catch(logged('skills and playbooks', undefined))
+  const settingsEnv = readSettingsEnv($)
   const [, , , , panes, rows, agents] = await Promise.all([
     readVersion($).catch(logged('plugin version', undefined)),
-    readCacheTtl($).catch(logged('prompt cache time', false)),
+    readCacheTtl($, settingsEnv).catch(logged('prompt cache time', false)),
     loadConfigs($)
       .catch(logged('switchboard and language', undefined))
       .then(() =>
@@ -109,8 +110,8 @@ async function start($: EngineInterface, isInteractive: boolean) {
     $.session.messages().catch(logged('messages', [])),
     $.agent.list().catch(logged('agents', [])),
     readKeptDays($).catch(logged('days kept', false)),
-    readCompaction($).catch(logged('compaction settings', false)),
-    readSuggestions($).catch(logged('prompt suggestions', false)),
+    readCompaction($, settingsEnv).catch(logged('compaction settings', false)),
+    readSuggestions($, settingsEnv).catch(logged('prompt suggestions', false)),
     begin($, isInteractive).catch(logged('compaction', undefined)),
     $.command.register({ name: COMMAND, description: 'Open the empstack sidebar: the workflow this session is in, and every skill and playbook' }).catch(logged(COMMAND, undefined)),
     $.command.register({ name: LEGACY_COMMAND, description: `Old name of /${COMMAND}` }).catch(logged(LEGACY_COMMAND, undefined)),
@@ -315,7 +316,8 @@ export const register: Register = (on, options) => {
     const carried = isMain(e) ? carry($, e) : []
     if (!Array.isArray(carried)) return carried
     const wasActive = newTurn(seen)
-    const changed = await Promise.all([reread($).catch(() => false), readCacheTtl($).catch(() => false), readKeptDays($).catch(() => false), readCompaction($).catch(() => false), readSuggestions($).catch(() => false), followAll($)])
+    const settingsEnv = readSettingsEnv($)
+    const changed = await Promise.all([reread($).catch(() => false), readCacheTtl($, settingsEnv).catch(() => false), readKeptDays($).catch(() => false), readCompaction($, settingsEnv).catch(() => false), readSuggestions($, settingsEnv).catch(() => false), followAll($)])
     freshArchives($)
     if (changed.includes(true) || wasActive) $.ui.invalidate('ui.render')
     // A prompt delivered into the running turn (turnId) starts no turn, so its copies wait for one that does.

@@ -6,6 +6,7 @@
 
 - Tool pruning: a tool search splits its query into words once, not again for every hidden tool it checks.
 - Switchboard: a file that has not changed since the last read is no longer parsed and synced again.
+- Settings: the cache time, compaction and prompt suggestion switches share one read of the `env` block at session start and on each prompt, instead of one read each.
 
 ## 0.15.51.29 (2026-12-25)
 
