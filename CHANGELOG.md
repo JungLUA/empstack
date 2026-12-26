@@ -5,6 +5,7 @@
 ### Changed
 
 - Tool pruning: a tool search splits its query into words once, not again for every hidden tool it checks.
+- Switchboard: a file that has not changed since the last read is no longer parsed and synced again.
 
 ## 0.15.51.29 (2026-12-25)
 

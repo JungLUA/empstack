@@ -6,7 +6,6 @@ import type { Held } from './config'
 import { off, readGuests, rows } from './guest-models'
 import { syncHub } from './lib/hub.mjs'
 import { parseSwitches } from './lib/switchboard.mjs'
-import type { Switchboard } from './lib/switchboard.mjs'
 import { LABELS, labelsFor, switchesOf } from './panel'
 
 export let labels = LABELS.English
@@ -73,13 +72,15 @@ async function readAgain($: EngineInterface) {
   if (boardPath === undefined) await configs($)
   const read = boardPath === undefined ? undefined : await heldAt($, boardPath)
   const text = read?.text
-  if (text === null) return false
-  boardText = text === boardText ? text : await syncAutocompact($, read).catch(() => text)
-  return seeBoard(parseSwitches(boardText ?? ''))
+  if (text === null || text === boardText) return false
+  return seeBoard(await syncAutocompact($, read).catch(() => text))
 }
 
-function seeBoard(read: Switchboard) {
+// `boardText` changes only once its text is parsed, so one that throws is tried again on the next read.
+function seeBoard(text: string | undefined) {
+  const read = parseSwitches(text ?? '')
   const isChanged = JSON.stringify(switchesOf(read)) !== JSON.stringify(switchesOf(board))
+  boardText = text
   board = read
   return isChanged
 }
@@ -88,8 +89,7 @@ function seeBoard(read: Switchboard) {
 export async function loadConfigs($: EngineInterface) {
   const [settings, text] = await configs($)
   labels = labelsFor(settings)
-  boardText = text
-  board = parseSwitches(text ?? '')
+  seeBoard(text)
   started = board
   isSidebarOn = board.sidebar !== 'off'
   isAdaptive = board.adaptiveAutocompact === 'on'
@@ -97,8 +97,7 @@ export async function loadConfigs($: EngineInterface) {
 
 export async function syncBoard($: EngineInterface) {
   await inTurn(async () => {
-    boardText = await syncAutocompact($)
-    seeBoard(parseSwitches(boardText ?? ''))
+    seeBoard(await syncAutocompact($))
   })
 }
 
@@ -120,6 +119,5 @@ async function rewrite($: EngineInterface, change: (text: string) => string) {
     saved = next === text ? { ...read, text } : await save($, read, next)
     return saved !== undefined
   })
-  boardText = await syncAutocompact($, saved).catch(() => next)
-  seeBoard(parseSwitches(boardText ?? ''))
+  seeBoard(await syncAutocompact($, saved).catch(() => next))
 }
