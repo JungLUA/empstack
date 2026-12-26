@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Tool pruning: a tool search splits its query into words once, not again for every hidden tool it checks.
+
 ## 0.15.51.29 (2026-12-25)
 
 ### Fixed

@@ -29,13 +29,6 @@ export const selected = (query) => {
   return q.startsWith("select:") ? q.slice(7).split(",").map((n) => n.trim()) : [];
 };
 
-function asked(query, tool) {
-  const names = selected(query);
-  if (names.length) return names.includes(tool);
-  const words = String(query ?? "").trim().toLowerCase().replace(/\+/g, " ").split(/\s+/).filter(Boolean);
-  return words.length > 0 && words.every((w) => tool.toLowerCase().includes(w));
-}
-
 // A `__` inside a server or tool name makes the split ambiguous; splitting at the last one
 // may miss a sibling but never brings back another server's tools.
 const server = (tool) => (tool.startsWith("mcp__") && tool.lastIndexOf("__") > 4 ? tool.slice(0, tool.lastIndexOf("__")) : undefined);
@@ -48,8 +41,12 @@ const MOST = 5;
 export function broughtBack({ listed, hidden }, { query, max_results }, matches, pool) {
   const found = new Set(matches);
   const missed = listed.filter((tool) => isHideable(tool) && pool.has(tool) && !found.has(tool));
-  const wanted = missed.filter((tool) => asked(query, tool));
-  const room = selected(query).length ? wanted.length : Math.max(0, (Number(max_results) || MOST) - found.size);
+  const names = selected(query);
+  const words = names.length || !missed.length ? [] : String(query ?? "").trim().toLowerCase().replace(/\+/g, " ").split(/\s+/).filter(Boolean);
+  const wanted = names.length
+    ? missed.filter((tool) => names.includes(tool))
+    : missed.filter((tool) => words.length > 0 && words.every((w) => tool.toLowerCase().includes(w)));
+  const room = names.length ? wanted.length : Math.max(0, (Number(max_results) || MOST) - found.size);
   const loads = wanted.slice(0, room);
   // A model that cannot see a tool's name believes the tool is missing.
   const servers = new Set([...found, ...loads].map(server).filter(Boolean));
